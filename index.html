@@ -58,14 +58,14 @@ ul.plist,ol.plist{list-style:none;padding:0;margin:10px 0;text-align:start}
 
 <section id="menu" class="panel">
   <h1>Coin <span>Rush</span></h1>
-  <p>Real-time multiplayer. Grab the most coins in 60 seconds. Bump your friends out of the way!</p>
+  <p>Snake-style multiplayer! You start as a little ball. Eat coins to grow longer. Hit another player's body with your head to steal 3 pieces from them. Longest snake after 60 seconds wins!</p>
   <p id="menuHint" class="help"></p>
   <input id="name" maxlength="14" placeholder="Your name" autocomplete="off">
   <button id="hostBtn" class="primary">Host a new game</button>
   <div class="or">— or join a friend —</div>
   <input id="code" maxlength="6" placeholder="Room code" autocomplete="off">
   <button id="joinBtn">Join game</button>
-  <p class="help">Move: WASD / arrow keys, or drag anywhere on the screen (phone).</p>
+  <p class="help">Steer: WASD / arrow keys, or drag anywhere on the screen (phone). You never stop moving!</p>
 </section>
 
 <section id="connecting" class="panel hidden">
@@ -118,7 +118,8 @@ ul.plist,ol.plist{list-style:none;padding:0;margin:10px 0;text-align:start}
 (() => {
 'use strict';
 // ---------- constants ----------
-const W = 1600, H = 900, R = 24, CR = 14, SPEED = 340, ROUND = 60, MAXP = 12, NCOINS = 14;
+const W = 1600, H = 900, R = 22, BR = 17, SEG = 15, CR = 14, SPEED = 250, TURN = 5.5, ROUND = 60, MAXP = 12, NCOINS = 18;
+const STEAL = 3, SHIELD = 1.2, MAXLEN = 150;
 const PREFIX = 'coinrush-tgt-v1-';
 const COLORS = ['#ff5d73','#4dd2ff','#ffd23f','#7cff6b','#c084fc','#ff9f43','#00e5a0','#ff6bd6','#a3e635','#60a5fa','#f472b6','#e2e8f0'];
 const $ = id => document.getElementById(id);
@@ -130,6 +131,7 @@ const roomParam = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g,
 let role = null, dead = false, peer = null, myId = null, roomCode = '';
 const state = { phase: 'lobby', time: ROUND, players: [], coins: [] };
 const disp = new Map();
+const fx = [];
 const input = { x: 0, y: 0 };
 
 // host-only
@@ -239,11 +241,14 @@ function onHostData(conn, d) {
     if (p) { p.ix = clamp(+d.x || 0, -1, 1); p.iy = clamp(+d.y || 0, -1, 1); }
   }
 }
-function spawn(p) { p.x = 80 + Math.random() * (W - 160); p.y = 80 + Math.random() * (H - 160); p.vx = p.vy = 0; }
+function spawn(p) {
+  p.x = 120 + Math.random() * (W - 240); p.y = 120 + Math.random() * (H - 240);
+  p.ang = Math.random() * Math.PI * 2; p.trail = [[p.x, p.y]]; p.segs = [[p.x, p.y]]; p.shield = 0;
+}
 function addPlayer(id, name, conn) {
   const used = new Set([...players.values()].map(p => p.color));
   const color = COLORS.find(c => !used.has(c)) || COLORS[players.size % COLORS.length];
-  const p = { id, name, conn, color, score: 0, ix: 0, iy: 0 }; spawn(p);
+  const p = { id, name, conn, color, len: 1, ix: 0, iy: 0 }; spawn(p);
   players.set(id, p);
   if (id !== 'host') toast(name + ' joined');
 }
@@ -252,8 +257,24 @@ function newCoin() { const star = Math.random() < 0.1; return { x: 60 + Math.ran
 function startRound() {
   if (role !== 'host') return;
   coins = []; for (let i = 0; i < NCOINS; i++) coins.push(newCoin());
-  for (const p of players.values()) { p.score = 0; spawn(p); }
+  for (const p of players.values()) { p.len = 1; spawn(p); }
   timeLeft = ROUND; phase = 'playing';
+}
+function emitFx(x, y, txt, c) {
+  const m = { t: 'fx', x: Math.round(x), y: Math.round(y), txt, c };
+  addFx(m);
+  for (const p of players.values()) if (p.conn && p.conn.open) { try { p.conn.send(m); } catch (_) {} }
+}
+function buildSegs(p) {
+  // walk back along the head's trail and drop a body piece every SEG pixels
+  const tr = p.trail, segs = [tr[0]]; let acc = 0, need = SEG, i = 1;
+  for (; i < tr.length && segs.length < p.len; i++) {
+    acc += Math.hypot(tr[i][0] - tr[i - 1][0], tr[i][1] - tr[i - 1][1]);
+    if (acc >= need) { segs.push(tr[i]); need += SEG; }
+  }
+  while (segs.length < p.len) segs.push(tr[tr.length - 1]);
+  if (tr.length > i + 4) tr.length = i + 4;
+  p.segs = segs;
 }
 let lastStep = 0, tick = 0;
 function startHostLoop() {
@@ -267,35 +288,52 @@ function hostStep() {
   const frozen = phase === 'over';
   const arr = [...players.values()];
   for (const p of arr) {
-    let ix = frozen ? 0 : p.ix, iy = frozen ? 0 : p.iy; const l = Math.hypot(ix, iy); if (l > 1) { ix /= l; iy /= l; }
-    const k = Math.min(1, dt * 9);
-    p.vx += (ix * SPEED - p.vx) * k; p.vy += (iy * SPEED - p.vy) * k;
-    p.x += p.vx * dt; p.y += p.vy * dt;
-    if (p.x < R) { p.x = R; p.vx = Math.abs(p.vx) * 0.5; } else if (p.x > W - R) { p.x = W - R; p.vx = -Math.abs(p.vx) * 0.5; }
-    if (p.y < R) { p.y = R; p.vy = Math.abs(p.vy) * 0.5; } else if (p.y > H - R) { p.y = H - R; p.vy = -Math.abs(p.vy) * 0.5; }
-  }
-  // bumping
-  for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
-    const a = arr[i], b = arr[j]; const dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 0.01;
-    if (d < 2 * R) {
-      const nx = dx / d, ny = dy / d, o = (2 * R - d) / 2;
-      a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o;
-      const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-      if (rel < 0) { const jmp = -(1 + 1.6) * rel / 2; a.vx -= jmp * nx; a.vy -= jmp * ny; b.vx += jmp * nx; b.vy += jmp * ny; }
+    p.shield = Math.max(0, p.shield - dt);
+    if (frozen) continue;
+    if (Math.hypot(p.ix, p.iy) > 0.2) {
+      let diff = Math.atan2(p.iy, p.ix) - p.ang;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      p.ang += clamp(diff, -TURN * dt, TURN * dt);
     }
+    p.x += Math.cos(p.ang) * SPEED * dt; p.y += Math.sin(p.ang) * SPEED * dt;
+    if (p.x < R) { p.x = R; p.ang = Math.PI - p.ang; } else if (p.x > W - R) { p.x = W - R; p.ang = Math.PI - p.ang; }
+    if (p.y < R) { p.y = R; p.ang = -p.ang; } else if (p.y > H - R) { p.y = H - R; p.ang = -p.ang; }
+    p.trail.unshift([p.x, p.y]);
   }
-  // coins
+  // head meets head: push apart
+  for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
+    const a = arr[i], b = arr[j]; const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01;
+    if (d < 2 * R) { const o = (2 * R - d) / 2, nx = dx / d, ny = dy / d; a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o; a.trail[0] = [a.x, a.y]; b.trail[0] = [b.x, b.y]; }
+  }
+  for (const p of arr) buildSegs(p);
   if (phase === 'playing') {
+    // eat coins (head only)
     for (let i = 0; i < coins.length; i++) {
       const c = coins[i];
       for (const p of arr) {
-        if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < (R + CR) ** 2) { p.score += c.v; coins[i] = newCoin(); break; }
+        if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < (R + CR) ** 2) {
+          p.len = Math.min(MAXLEN, p.len + c.v); coins[i] = newCoin();
+          if (c.v > 1) emitFx(c.x, c.y, '+' + c.v, p.color);
+          break;
+        }
       }
+    }
+    // A's head hits B's body: A steals pieces from B
+    for (const a of arr) for (const b of arr) {
+      if (a === b || b.shield > 0 || b.len <= 1) continue;
+      let hit = false;
+      for (let k = 1; k < b.segs.length; k++) { const s = b.segs[k]; if ((a.x - s[0]) ** 2 + (a.y - s[1]) ** 2 < (R + BR - 6) ** 2) { hit = true; break; } }
+      if (!hit) continue;
+      const take = Math.min(STEAL, b.len - 1);
+      b.len -= take; a.len = Math.min(MAXLEN, a.len + take); b.shield = SHIELD;
+      buildSegs(a); buildSegs(b);
+      emitFx(a.x, a.y - 40, '+' + take, a.color);
+      emitFx(b.x, b.y - 40, '-' + take, '#ff5d73');
     }
   }
   const snap = {
     t: 's', ph: phase, tl: Math.ceil(timeLeft),
-    p: arr.map(p => [p.id, p.name, Math.round(p.x), Math.round(p.y), p.color, p.score]),
+    p: arr.map(p => [p.id, p.name, p.color, p.len, p.shield > 0 ? 1 : 0, Math.round(p.ang * 100), p.segs.flatMap(s => [Math.round(s[0]), Math.round(s[1])])]),
     c: phase === 'lobby' ? [] : coins.map(c => [Math.round(c.x), Math.round(c.y), c.v])
   };
   applySnapshot(snap, true);
@@ -328,6 +366,7 @@ function onClientData(d) {
   if (d.t === 'welcome') myId = d.id;
   else if (d.t === 'full') showError('This room is full (max ' + MAXP + ' players).');
   else if (d.t === 's') applySnapshot(d, false);
+  else if (d.t === 'fx') addFx(d);
 }
 let lastSent = { x: 9, y: 9 }, keepAlive = 0;
 setInterval(() => {
@@ -337,16 +376,16 @@ setInterval(() => {
 }, 50);
 
 // ---------- snapshot ----------
+function addFx(m) { fx.push({ x: m.x, y: m.y, txt: String(m.txt).slice(0, 6), c: m.c, t: performance.now() }); if (fx.length > 40) fx.shift(); }
 function applySnapshot(s, exact) {
   state.phase = s.ph; state.time = s.tl; state.coins = s.c || [];
   const seen = new Set();
-  state.players = (s.p || []).map(([id, n, x, y, c, sc]) => {
+  state.players = (s.p || []).map(([id, n, c, len, sh, ang, flat]) => {
     seen.add(id);
-    let d = disp.get(id); if (!d) { d = { x, y, fx: 0, fy: 1 }; disp.set(id, d); }
-    const mx = x - (d.tx ?? x), my = y - (d.ty ?? y), ml = Math.hypot(mx, my);
-    if (ml > 0.5) { d.fx = mx / ml; d.fy = my / ml; }
-    d.tx = x; d.ty = y; d.id = id; d.name = n; d.color = c; d.score = sc;
-    if (exact) { d.x = x; d.y = y; }
+    const tsegs = []; for (let i = 0; i + 1 < flat.length; i += 2) tsegs.push([flat[i], flat[i + 1]]);
+    let d = disp.get(id); if (!d) { d = { segs: tsegs.map(p => p.slice()) }; disp.set(id, d); }
+    d.id = id; d.name = n; d.color = c; d.score = len; d.shield = sh; d.ang = ang / 100; d.tsegs = tsegs;
+    if (exact) d.segs = tsegs;
     return d;
   });
   for (const k of [...disp.keys()]) if (!seen.has(k)) disp.delete(k);
@@ -394,7 +433,7 @@ function syncUI() {
     else if (uiPhase === 'over') {
       const sorted = [...state.players].sort((a, b) => b.score - a.score);
       fillList($('results'), sorted, true);
-      $('winner').textContent = !sorted.length ? 'Game over' : (sorted[1] && sorted[1].score === sorted[0].score ? "It's a tie!" : '🏆 ' + sorted[0].name + ' wins!');
+      $('winner').textContent = !sorted.length ? 'Game over' : (sorted[1] && sorted[1].score === sorted[0].score ? "It's a tie!" : '🏆 ' + sorted[0].name + ' wins! (longest snake)');
       $('overHost').classList.toggle('hidden', role !== 'host'); $('overWait').classList.toggle('hidden', role === 'host');
       $('invite').classList.add('hidden'); show('over');
     }
@@ -444,17 +483,37 @@ function draw(t) {
     else { ctx.beginPath(); ctx.arc(x, by, CR, 0, 7); ctx.fillStyle = '#ffc83d'; ctx.fill(); ctx.beginPath(); ctx.arc(x, by, CR * 0.6, 0, 7); ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 3; ctx.stroke(); }
   }
   for (const d of state.players) {
-    ctx.beginPath(); ctx.ellipse(d.x, d.y + R * 0.8, R * 0.9, R * 0.35, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(d.x, d.y, R, 0, 7); ctx.fillStyle = d.color; ctx.fill();
-    ctx.lineWidth = d.id === myId ? 5 : 3; ctx.strokeStyle = d.id === myId ? '#ffffff' : 'rgba(0,0,0,.35)'; ctx.stroke();
-    const ex = d.fx * 6, ey = d.fy * 6, px = -d.fy * 8, py = d.fx * 8;
-    for (const sgn of [-1, 1]) {
-      ctx.beginPath(); ctx.arc(d.x + ex + px * sgn, d.y + ey + py * sgn - 3, 6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
-      ctx.beginPath(); ctx.arc(d.x + ex * 1.4 + px * sgn, d.y + ey * 1.4 + py * sgn - 3, 3, 0, 7); ctx.fillStyle = '#111'; ctx.fill();
+    if (!d.segs.length) continue;
+    const flash = d.shield && Math.floor(t / 90) % 2;
+    ctx.globalAlpha = flash ? 0.4 : 1;
+    for (let i = d.segs.length - 1; i >= 1; i--) {
+      const [x, y] = d.segs[i], r = BR * (1 - 0.3 * i / Math.max(8, d.segs.length));
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = d.color; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.stroke();
+      if (i % 2) { ctx.beginPath(); ctx.arc(x, y, r * 0.45, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fill(); }
     }
+    const [hx, hy] = d.segs[0], fx_ = Math.cos(d.ang), fy_ = Math.sin(d.ang);
+    ctx.beginPath(); ctx.ellipse(hx, hy + R * 0.8, R * 0.9, R * 0.35, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(hx, hy, R, 0, 7); ctx.fillStyle = d.color; ctx.fill();
+    ctx.lineWidth = d.id === myId ? 5 : 3; ctx.strokeStyle = d.id === myId ? '#ffffff' : 'rgba(0,0,0,.35)'; ctx.stroke();
+    const ex = fx_ * 7, ey = fy_ * 7, px = -fy_ * 8, py = fx_ * 8;
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath(); ctx.arc(hx + ex + px * sgn, hy + ey + py * sgn, 6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.beginPath(); ctx.arc(hx + ex * 1.4 + px * sgn, hy + ey * 1.4 + py * sgn, 3, 0, 7); ctx.fillStyle = '#111'; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
     ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.6)';
     const label = d.name + (state.phase !== 'lobby' ? ' · ' + d.score : '');
-    ctx.strokeText(label, d.x, d.y - R - 12); ctx.fillStyle = '#fff'; ctx.fillText(label, d.x, d.y - R - 12);
+    ctx.strokeText(label, hx, hy - R - 12); ctx.fillStyle = '#fff'; ctx.fillText(label, hx, hy - R - 12);
+  }
+  const nowMs = performance.now();
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const f = fx[i], age = (nowMs - f.t) / 1000;
+    if (age > 1.1) { fx.splice(i, 1); continue; }
+    ctx.globalAlpha = Math.max(0, 1 - age / 1.1);
+    ctx.font = '900 34px system-ui'; ctx.textAlign = 'center'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.7)';
+    ctx.strokeText(f.txt, f.x, f.y - age * 50); ctx.fillStyle = f.c; ctx.fillText(f.txt, f.x, f.y - age * 50);
+    ctx.globalAlpha = 1;
   }
   if (joy) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -466,7 +525,15 @@ function draw(t) {
 let lastFrame = performance.now();
 function frame(t) {
   const dt = Math.min(0.1, (t - lastFrame) / 1000); lastFrame = t;
-  if (role === 'client') { const k = Math.min(1, dt * 14); for (const d of state.players) { d.x += (d.tx - d.x) * k; d.y += (d.ty - d.y) * k; } }
+  if (role === 'client') {
+    const k = Math.min(1, dt * 14);
+    for (const d of state.players) {
+      const ts = d.tsegs || [];
+      while (d.segs.length < ts.length) d.segs.push((d.segs[d.segs.length - 1] || ts[d.segs.length]).slice());
+      d.segs.length = ts.length;
+      for (let i = 0; i < ts.length; i++) { const a = d.segs[i], b = ts[i]; if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 200) { a[0] = b[0]; a[1] = b[1]; } else { a[0] += (b[0] - a[0]) * k; a[1] += (b[1] - a[1]) * k; } }
+    }
+  }
   draw(t); syncUI();
   requestAnimationFrame(frame);
 }
