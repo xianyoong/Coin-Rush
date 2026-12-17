@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8"><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="dark light">
+<title>Coin Rush – Multiplayer</title>
+<style>
+:root{--bg:#0b0e1f;--panel:rgba(20,24,52,.94);--text:#f4f6ff;--muted:#a9b0d6;--accent:#ffd23f;--accent-ink:#2a2100;--accent2:#4dd2ff;--danger:#ff5d73;--border:rgba(255,255,255,.14);--field:#0f1330}
+@media (prefers-color-scheme: dark){:root{--bg:#0b0e1f}}
+@media (prefers-color-scheme: light){:root{--bg:#0b0e1f}}
+*{box-sizing:border-box}
+html,body{margin:0;block-size:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+canvas{display:block;inline-size:100vw;block-size:100vh;touch-action:none}
+.hidden{display:none!important}
+.panel{position:fixed;inset-block-start:50%;inset-inline-start:50%;transform:translate(-50%,-50%);inline-size:min(92vw,440px);max-block-size:94vh;overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.55);text-align:center}
+.panel.top{inset-block-start:12px;transform:translate(-50%,0)}
+h1{margin:0 0 4px;font-size:34px;letter-spacing:.5px}
+h1 span{color:var(--accent)}
+h2{margin:0 0 8px;font-size:22px}
+p{margin:6px 0;color:var(--muted);line-height:1.4}
+input{inline-size:100%;padding:12px 14px;margin:6px 0;border-radius:10px;border:1px solid var(--border);background:var(--field);color:var(--text);font-size:17px;text-align:center;-webkit-user-select:text;user-select:text}
+button{inline-size:100%;padding:13px;margin:6px 0;border-radius:10px;border:1px solid var(--border);background:#262c5e;color:var(--text);font-size:17px;font-weight:700;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+button.small{inline-size:auto;padding:8px 14px;font-size:14px;margin:0}
+.or{margin:12px 0 4px;font-size:13px;color:var(--muted)}
+.code{font-size:40px;font-weight:800;letter-spacing:8px;color:var(--accent);margin:4px 0}
+.qr{inline-size:min(62vw,240px);block-size:auto;image-rendering:pixelated;background:#fff;border-radius:12px;padding:6px;margin:6px auto;display:block}
+.link{font-size:12px;word-break:break-all;color:var(--accent2)}
+.warn{color:var(--danger);font-size:13px}
+ul.plist,ol.plist{list-style:none;padding:0;margin:10px 0;text-align:start}
+.plist li{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;background:rgba(255,255,255,.05);margin-block-end:5px;font-weight:600}
+.plist .sw{inline-size:16px;block-size:16px;border-radius:50%;flex:none}
+.plist .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plist .sc{color:var(--accent)}
+#hud{position:fixed;inset-block-start:0;inset-inline:0;display:flex;justify-content:space-between;align-items:flex-start;padding:10px 14px;pointer-events:none;gap:10px}
+#hud .box{background:rgba(10,12,30,.7);border:1px solid var(--border);border-radius:12px;padding:6px 12px;pointer-events:auto}
+#timer{font-size:28px;font-weight:800;min-inline-size:70px;text-align:center}
+#timer.low{color:var(--danger)}
+#board{list-style:none;margin:0;padding:0;font-size:14px;min-inline-size:150px}
+#board li{display:flex;gap:8px;align-items:center;padding:2px 0}
+#board .sw{inline-size:10px;block-size:10px;border-radius:50%}
+#board .nm{flex:1}
+#invite{position:fixed;inset-block-end:12px;inset-inline-end:12px;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:10px;text-align:center}
+#invite .qr{inline-size:150px}
+#toast{position:fixed;inset-block-end:18px;inset-inline-start:50%;transform:translateX(-50%);background:rgba(10,12,30,.85);border:1px solid var(--border);padding:8px 16px;border-radius:20px;font-size:14px;transition:opacity .3s;opacity:0;pointer-events:none}
+#toast.on{opacity:1}
+.help{font-size:13px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="box" id="timer">60</div>
+  <div class="box"><ol id="board"></ol></div>
+</div>
+
+<section id="menu" class="panel">
+  <h1>Coin <span>Rush</span></h1>
+  <p>Real-time multiplayer. Grab the most coins in 60 seconds. Bump your friends out of the way!</p>
+  <p id="menuHint" class="help"></p>
+  <input id="name" maxlength="14" placeholder="Your name" autocomplete="off">
+  <button id="hostBtn" class="primary">Host a new game</button>
+  <div class="or">— or join a friend —</div>
+  <input id="code" maxlength="6" placeholder="Room code" autocomplete="off">
+  <button id="joinBtn">Join game</button>
+  <p class="help">Move: WASD / arrow keys, or drag anywhere on the screen (phone).</p>
+</section>
+
+<section id="connecting" class="panel hidden">
+  <h2 id="connText">Connecting…</h2>
+  <p>This usually takes a few seconds.</p>
+</section>
+
+<section id="lobby" class="panel hidden">
+  <h2>Scan to join</h2>
+  <img id="qrImg" class="qr" alt="QR code to join this game">
+  <div class="code" id="roomCode">-----</div>
+  <div class="link" id="joinLink"></div>
+  <p id="fileWarn" class="warn hidden">You opened this file from your computer, so phones cannot use this QR code. Publish it to GitHub Pages first (see README).</p>
+  <button id="copyBtn" class="small">Copy invite link</button>
+  <ul class="plist" id="lobbyList"></ul>
+  <button id="startBtn" class="primary">Start game</button>
+</section>
+
+<section id="wait" class="panel top hidden">
+  <h2>You're in! 🎉</h2>
+  <p>Waiting for the host to start. Try moving around.</p>
+  <ul class="plist" id="waitList"></ul>
+</section>
+
+<section id="over" class="panel hidden">
+  <h2 id="winner">Game over</h2>
+  <ol class="plist" id="results"></ol>
+  <div id="overHost">
+    <button id="againBtn" class="primary">Play again</button>
+    <button id="backLobbyBtn">Back to lobby</button>
+  </div>
+  <p id="overWait">Waiting for the host to start the next round…</p>
+</section>
+
+<section id="error" class="panel hidden">
+  <h2>Oops</h2>
+  <p id="errorText"></p>
+  <button id="homeBtn" class="primary">Back to start</button>
+</section>
+
+<div id="invite" class="hidden">
+  <img id="qrImg2" class="qr" alt="QR code to join this game">
+  <div><strong id="roomCode2"></strong></div>
+</div>
+<div id="toast"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+(() => {
+'use strict';
+// ---------- constants ----------
+const W = 1600, H = 900, R = 24, CR = 14, SPEED = 340, ROUND = 60, MAXP = 12, NCOINS = 14;
+const PREFIX = 'coinrush-tgt-v1-';
+const COLORS = ['#ff5d73','#4dd2ff','#ffd23f','#7cff6b','#c084fc','#ff9f43','#00e5a0','#ff6bd6','#a3e635','#60a5fa','#f472b6','#e2e8f0'];
+const $ = id => document.getElementById(id);
+const canvas = $('game'), ctx = canvas.getContext('2d');
+const params = new URLSearchParams(location.search);
+const roomParam = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+// ---------- shared state ----------
+let role = null, dead = false, peer = null, myId = null, roomCode = '';
+const state = { phase: 'lobby', time: ROUND, players: [], coins: [] };
+const disp = new Map();
+const input = { x: 0, y: 0 };
+
+// host-only
+const players = new Map();
+let coins = [], phase = 'lobby', timeLeft = ROUND, hostRunning = false;
+// client-only
+let hostConn = null;
+
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+function getName() {
+  const n = ($('name').value || '').trim().slice(0, 14) || 'Player';
+  try { localStorage.setItem('cr_name', n); } catch (_) {}
+  return n;
+}
+function randCode() {
+  const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = '';
+  for (let i = 0; i < 5; i++) s += a[Math.floor(Math.random() * a.length)];
+  return s;
+}
+
+// ---------- UI helpers ----------
+const PANELS = ['menu', 'connecting', 'lobby', 'wait', 'over', 'error'];
+function show(id) { PANELS.forEach(p => $(p).classList.toggle('hidden', p !== id)); }
+function showError(msg) { dead = true; $('hud').classList.add('hidden'); $('invite').classList.add('hidden'); $('errorText').textContent = msg; show('error'); }
+let toastTimer = 0;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2500); }
+function libsOk() {
+  if (typeof Peer === 'undefined') { showError('Could not load the multiplayer library. Check your internet connection and reload the page.'); return false; }
+  return true;
+}
+function joinUrl() { return location.origin + location.pathname + '?room=' + roomCode; }
+function setupInvite() {
+  const url = joinUrl(); let src = '';
+  try { const qr = qrcode(0, 'M'); qr.addData(url); qr.make(); src = qr.createDataURL(8, 2); } catch (_) {}
+  for (const img of [$('qrImg'), $('qrImg2')]) { if (src) img.src = src; else img.classList.add('hidden'); }
+  $('roomCode').textContent = roomCode; $('roomCode2').textContent = 'Room ' + roomCode;
+  $('joinLink').textContent = url;
+  $('fileWarn').classList.toggle('hidden', location.protocol !== 'file:');
+}
+function fillList(el, list, withScore) {
+  el.textContent = '';
+  list.forEach((p, i) => {
+    const li = document.createElement('li');
+    const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = p.color;
+    const nm = document.createElement('span'); nm.className = 'nm';
+    nm.textContent = (withScore ? ['🥇 ', '🥈 ', '🥉 '][i] || (i + 1) + '. ' : '') + p.name + (p.id === myId ? ' (you)' : '') + (p.id === 'host' ? ' ⭐ host' : '');
+    li.append(sw, nm);
+    if (withScore) { const sc = document.createElement('span'); sc.className = 'sc'; sc.textContent = p.score; li.append(sc); }
+    el.append(li);
+  });
+}
+
+// ---------- menu ----------
+try { $('name').value = localStorage.getItem('cr_name') || ''; } catch (_) {}
+if (roomParam) {
+  $('code').value = roomParam;
+  $('menuHint').textContent = 'You were invited to room ' + roomParam + '. Type your name and tap Join game.';
+  $('joinBtn').classList.add('primary'); $('hostBtn').classList.remove('primary');
+}
+$('hostBtn').addEventListener('click', () => { if (libsOk()) hostGame(); });
+$('joinBtn').addEventListener('click', () => {
+  const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (c.length < 4) { $('code').focus(); return; }
+  if (libsOk()) joinGame(c);
+});
+$('homeBtn').addEventListener('click', () => { location.href = location.origin + location.pathname; });
+$('copyBtn').addEventListener('click', () => {
+  const url = joinUrl();
+  if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => toast('Invite link copied'), () => toast(url));
+  else toast(url);
+});
+$('startBtn').addEventListener('click', startRound);
+$('againBtn').addEventListener('click', startRound);
+$('backLobbyBtn').addEventListener('click', () => { phase = 'lobby'; });
+
+// ---------- HOST ----------
+function hostGame() {
+  role = 'host'; roomCode = randCode();
+  $('connText').textContent = 'Creating your room…'; show('connecting');
+  peer = new Peer(PREFIX + roomCode);
+  peer.on('open', () => {
+    myId = 'host';
+    if (!players.has('host')) addPlayer('host', getName(), null);
+    setupInvite(); show('lobby'); startHostLoop();
+  });
+  peer.on('connection', conn => {
+    conn.on('data', d => onHostData(conn, d));
+    const drop = () => removePlayer(conn.peer);
+    conn.on('close', drop); conn.on('error', drop);
+  });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch (_) {} });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') { peer.destroy(); hostGame(); return; }
+    if (hostRunning) { toast('Network hiccup: ' + e.type); return; }
+    showError('Could not create a room (' + e.type + '). Check your internet connection and try again.');
+  });
+}
+function onHostData(conn, d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.t === 'join') {
+    if (players.has(conn.peer)) return;
+    if (players.size >= MAXP) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 400); return; }
+    addPlayer(conn.peer, String(d.name || 'Player').slice(0, 14), conn);
+    conn.send({ t: 'welcome', id: conn.peer });
+  } else if (d.t === 'input') {
+    const p = players.get(conn.peer);
+    if (p) { p.ix = clamp(+d.x || 0, -1, 1); p.iy = clamp(+d.y || 0, -1, 1); }
+  }
+}
+function spawn(p) { p.x = 80 + Math.random() * (W - 160); p.y = 80 + Math.random() * (H - 160); p.vx = p.vy = 0; }
+function addPlayer(id, name, conn) {
+  const used = new Set([...players.values()].map(p => p.color));
+  const color = COLORS.find(c => !used.has(c)) || COLORS[players.size % COLORS.length];
+  const p = { id, name, conn, color, score: 0, ix: 0, iy: 0 }; spawn(p);
+  players.set(id, p);
+  if (id !== 'host') toast(name + ' joined');
+}
+function removePlayer(id) { const p = players.get(id); if (p) { players.delete(id); toast(p.name + ' left'); } }
+function newCoin() { const star = Math.random() < 0.1; return { x: 60 + Math.random() * (W - 120), y: 60 + Math.random() * (H - 120), v: star ? 5 : 1 }; }
+function startRound() {
+  if (role !== 'host') return;
+  coins = []; for (let i = 0; i < NCOINS; i++) coins.push(newCoin());
+  for (const p of players.values()) { p.score = 0; spawn(p); }
+  timeLeft = ROUND; phase = 'playing';
+}
+let lastStep = 0, tick = 0;
+function startHostLoop() {
+  if (hostRunning) return; hostRunning = true; lastStep = performance.now();
+  setInterval(hostStep, 1000 / 60);
+}
+function hostStep() {
+  const now = performance.now(); let dt = (now - lastStep) / 1000; lastStep = now; if (dt > 0.1) dt = 0.1;
+  const me = players.get('host'); if (me) { me.ix = input.x; me.iy = input.y; }
+  if (phase === 'playing') { timeLeft -= dt; if (timeLeft <= 0) { timeLeft = 0; phase = 'over'; } }
+  const frozen = phase === 'over';
+  const arr = [...players.values()];
+  for (const p of arr) {
+    let ix = frozen ? 0 : p.ix, iy = frozen ? 0 : p.iy; const l = Math.hypot(ix, iy); if (l > 1) { ix /= l; iy /= l; }
+    const k = Math.min(1, dt * 9);
+    p.vx += (ix * SPEED - p.vx) * k; p.vy += (iy * SPEED - p.vy) * k;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.x < R) { p.x = R; p.vx = Math.abs(p.vx) * 0.5; } else if (p.x > W - R) { p.x = W - R; p.vx = -Math.abs(p.vx) * 0.5; }
+    if (p.y < R) { p.y = R; p.vy = Math.abs(p.vy) * 0.5; } else if (p.y > H - R) { p.y = H - R; p.vy = -Math.abs(p.vy) * 0.5; }
+  }
+  // bumping
+  for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
+    const a = arr[i], b = arr[j]; const dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 0.01;
+    if (d < 2 * R) {
+      const nx = dx / d, ny = dy / d, o = (2 * R - d) / 2;
+      a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o;
+      const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+      if (rel < 0) { const jmp = -(1 + 1.6) * rel / 2; a.vx -= jmp * nx; a.vy -= jmp * ny; b.vx += jmp * nx; b.vy += jmp * ny; }
+    }
+  }
+  // coins
+  if (phase === 'playing') {
+    for (let i = 0; i < coins.length; i++) {
+      const c = coins[i];
+      for (const p of arr) {
+        if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < (R + CR) ** 2) { p.score += c.v; coins[i] = newCoin(); break; }
+      }
+    }
+  }
+  const snap = {
+    t: 's', ph: phase, tl: Math.ceil(timeLeft),
+    p: arr.map(p => [p.id, p.name, Math.round(p.x), Math.round(p.y), p.color, p.score]),
+    c: phase === 'lobby' ? [] : coins.map(c => [Math.round(c.x), Math.round(c.y), c.v])
+  };
+  applySnapshot(snap, true);
+  if (++tick % 3 === 0) for (const p of arr) if (p.conn && p.conn.open) { try { p.conn.send(snap); } catch (_) {} }
+}
+
+// ---------- CLIENT ----------
+function joinGame(code) {
+  role = 'client'; roomCode = code;
+  $('connText').textContent = 'Joining room ' + code + '…'; show('connecting');
+  peer = new Peer();
+  const timeout = setTimeout(() => {
+    if (!hostConn || !hostConn.open) showError('Could not reach the host. Make sure the host still has the game open. Some office or school Wi-Fi blocks direct connections — try mobile data.');
+  }, 15000);
+  peer.on('open', () => {
+    hostConn = peer.connect(PREFIX + code);
+    hostConn.on('open', () => { clearTimeout(timeout); hostConn.send({ t: 'join', name: getName() }); show('wait'); });
+    hostConn.on('data', onClientData);
+    hostConn.on('close', () => { if (!dead) showError('The host has left the game.'); });
+  });
+  peer.on('error', e => {
+    clearTimeout(timeout);
+    if (e.type === 'peer-unavailable') showError('Room ' + code + ' was not found. Check the code, or ask the host to show the QR code again.');
+    else if (!hostConn || !hostConn.open) showError('Connection problem (' + e.type + '). Please try again.');
+    else toast('Network hiccup: ' + e.type);
+  });
+}
+function onClientData(d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.t === 'welcome') myId = d.id;
+  else if (d.t === 'full') showError('This room is full (max ' + MAXP + ' players).');
+  else if (d.t === 's') applySnapshot(d, false);
+}
+let lastSent = { x: 9, y: 9 }, keepAlive = 0;
+setInterval(() => {
+  if (role !== 'client' || !hostConn || !hostConn.open) return;
+  const x = Math.round(input.x * 100) / 100, y = Math.round(input.y * 100) / 100;
+  if (x !== lastSent.x || y !== lastSent.y || ++keepAlive % 10 === 0) { hostConn.send({ t: 'input', x, y }); lastSent = { x, y }; }
+}, 50);
+
+// ---------- snapshot ----------
+function applySnapshot(s, exact) {
+  state.phase = s.ph; state.time = s.tl; state.coins = s.c || [];
+  const seen = new Set();
+  state.players = (s.p || []).map(([id, n, x, y, c, sc]) => {
+    seen.add(id);
+    let d = disp.get(id); if (!d) { d = { x, y, fx: 0, fy: 1 }; disp.set(id, d); }
+    const mx = x - (d.tx ?? x), my = y - (d.ty ?? y), ml = Math.hypot(mx, my);
+    if (ml > 0.5) { d.fx = mx / ml; d.fy = my / ml; }
+    d.tx = x; d.ty = y; d.id = id; d.name = n; d.color = c; d.score = sc;
+    if (exact) { d.x = x; d.y = y; }
+    return d;
+  });
+  for (const k of [...disp.keys()]) if (!seen.has(k)) disp.delete(k);
+}
+
+// ---------- input ----------
+const keys = new Set();
+let joy = null;
+function computeInput() {
+  if (joy) {
+    let dx = joy.x - joy.ox, dy = joy.y - joy.oy; const max = 60, l = Math.hypot(dx, dy);
+    if (l > max) { dx *= max / l; dy *= max / l; }
+    if (l < 6) { input.x = 0; input.y = 0; } else { input.x = dx / max; input.y = dy / max; }
+  } else {
+    input.x = (keys.has('ArrowRight') || keys.has('d') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('a') ? 1 : 0);
+    input.y = (keys.has('ArrowDown') || keys.has('s') ? 1 : 0) - (keys.has('ArrowUp') || keys.has('w') ? 1 : 0);
+  }
+}
+window.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys.add(k); computeInput();
+  if (k.startsWith('Arrow')) e.preventDefault();
+});
+window.addEventListener('keyup', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys.delete(k); computeInput(); });
+window.addEventListener('blur', () => { keys.clear(); joy = null; computeInput(); });
+canvas.addEventListener('pointerdown', e => {
+  if (joy) return;
+  joy = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY };
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  computeInput();
+});
+canvas.addEventListener('pointermove', e => { if (joy && e.pointerId === joy.id) { joy.x = e.clientX; joy.y = e.clientY; computeInput(); } });
+const endJoy = e => { if (joy && e.pointerId === joy.id) { joy = null; computeInput(); } };
+canvas.addEventListener('pointerup', endJoy); canvas.addEventListener('pointercancel', endJoy);
+
+// ---------- UI sync ----------
+let uiPhase = null, listKey = '', boardKey = '';
+$('timer').addEventListener('click', () => { if (role === 'host') $('invite').classList.toggle('hidden'); });
+function syncUI() {
+  if (!role || dead) return;
+  if (state.phase !== uiPhase && (role === 'host' || myId)) {
+    uiPhase = state.phase; listKey = '';
+    if (uiPhase === 'lobby') { show(role === 'host' ? 'lobby' : 'wait'); $('invite').classList.add('hidden'); }
+    else if (uiPhase === 'playing') { show(null); if (role === 'host' && players.size < 2) $('invite').classList.remove('hidden'); }
+    else if (uiPhase === 'over') {
+      const sorted = [...state.players].sort((a, b) => b.score - a.score);
+      fillList($('results'), sorted, true);
+      $('winner').textContent = !sorted.length ? 'Game over' : (sorted[1] && sorted[1].score === sorted[0].score ? "It's a tie!" : '🏆 ' + sorted[0].name + ' wins!');
+      $('overHost').classList.toggle('hidden', role !== 'host'); $('overWait').classList.toggle('hidden', role === 'host');
+      $('invite').classList.add('hidden'); show('over');
+    }
+    $('hud').classList.toggle('hidden', uiPhase !== 'playing');
+  }
+  if (uiPhase === 'lobby') {
+    const k = state.players.map(p => p.id + p.name).join('|');
+    if (k !== listKey) { listKey = k; fillList($(role === 'host' ? 'lobbyList' : 'waitList'), state.players, false); }
+  } else if (uiPhase === 'playing') {
+    const t = $('timer'); t.textContent = state.time; t.classList.toggle('low', state.time <= 10);
+    const top = [...state.players].sort((a, b) => b.score - a.score).slice(0, 5);
+    const k = top.map(p => p.id + ':' + p.score).join('|');
+    if (k !== boardKey) {
+      boardKey = k; const b = $('board'); b.textContent = '';
+      for (const p of top) {
+        const li = document.createElement('li');
+        const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = p.color;
+        const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = p.name + (p.id === myId ? ' (you)' : '');
+        const sc = document.createElement('strong'); sc.textContent = p.score;
+        li.append(sw, nm, sc); b.append(li);
+      }
+    }
+  }
+}
+
+// ---------- rendering ----------
+let dpr = 1;
+function resize() { dpr = Math.min(2, window.devicePixelRatio || 1); canvas.width = Math.floor(innerWidth * dpr); canvas.height = Math.floor(innerHeight * dpr); }
+window.addEventListener('resize', resize); resize();
+function rrect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function star(x, y, r) { ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } ctx.closePath(); }
+function draw(t) {
+  const cw = canvas.width, ch = canvas.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#0b0e1f'; ctx.fillRect(0, 0, cw, ch);
+  const s = Math.min(cw / W, ch / H) * 0.96, ox = (cw - W * s) / 2, oy = (ch - H * s) / 2;
+  ctx.setTransform(s, 0, 0, s, ox, oy);
+  rrect(0, 0, W, H, 30); ctx.fillStyle = '#161a3a'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.045)'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let x = 80; x < W; x += 80) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+  for (let y = 80; y < H; y += 80) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+  ctx.stroke();
+  rrect(0, 0, W, H, 30); ctx.strokeStyle = '#3a42a0'; ctx.lineWidth = 6; ctx.stroke();
+  if (!role) { ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.font = 'bold 160px system-ui'; ctx.textAlign = 'center'; ctx.fillText('COIN RUSH', W / 2, H / 2 + 50); }
+  for (const [x, y, v] of state.coins) {
+    const by = y + Math.sin(t / 300 + x) * 3;
+    if (v > 1) { star(x, by, CR + 10); ctx.fillStyle = '#ffe066'; ctx.fill(); ctx.strokeStyle = '#fff7c2'; ctx.lineWidth = 3; ctx.stroke(); }
+    else { ctx.beginPath(); ctx.arc(x, by, CR, 0, 7); ctx.fillStyle = '#ffc83d'; ctx.fill(); ctx.beginPath(); ctx.arc(x, by, CR * 0.6, 0, 7); ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 3; ctx.stroke(); }
+  }
+  for (const d of state.players) {
+    ctx.beginPath(); ctx.ellipse(d.x, d.y + R * 0.8, R * 0.9, R * 0.35, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(d.x, d.y, R, 0, 7); ctx.fillStyle = d.color; ctx.fill();
+    ctx.lineWidth = d.id === myId ? 5 : 3; ctx.strokeStyle = d.id === myId ? '#ffffff' : 'rgba(0,0,0,.35)'; ctx.stroke();
+    const ex = d.fx * 6, ey = d.fy * 6, px = -d.fy * 8, py = d.fx * 8;
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath(); ctx.arc(d.x + ex + px * sgn, d.y + ey + py * sgn - 3, 6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.beginPath(); ctx.arc(d.x + ex * 1.4 + px * sgn, d.y + ey * 1.4 + py * sgn - 3, 3, 0, 7); ctx.fillStyle = '#111'; ctx.fill();
+    }
+    ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+    const label = d.name + (state.phase !== 'lobby' ? ' · ' + d.score : '');
+    ctx.strokeText(label, d.x, d.y - R - 12); ctx.fillStyle = '#fff'; ctx.fillText(label, d.x, d.y - R - 12);
+  }
+  if (joy) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    let dx = joy.x - joy.ox, dy = joy.y - joy.oy; const l = Math.hypot(dx, dy); if (l > 60) { dx *= 60 / l; dy *= 60 / l; }
+    ctx.beginPath(); ctx.arc(joy.ox, joy.oy, 60, 0, 7); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(joy.ox + dx, joy.oy + dy, 26, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fill();
+  }
+}
+let lastFrame = performance.now();
+function frame(t) {
+  const dt = Math.min(0.1, (t - lastFrame) / 1000); lastFrame = t;
+  if (role === 'client') { const k = Math.min(1, dt * 14); for (const d of state.players) { d.x += (d.tx - d.x) * k; d.y += (d.ty - d.y) * k; } }
+  draw(t); syncUI();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
